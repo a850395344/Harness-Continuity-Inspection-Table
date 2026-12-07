@@ -1,0 +1,16 @@
+# Excel temporary / lock files
+~$*.xls
+~$*.xlsx
+~$*.xlsm
+~$*.xlsb
+*.tmp
+
+# OS junk
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Protect local real project circuit tables (never commit real OEM data)
+private/
+local_data/
+*.bak
