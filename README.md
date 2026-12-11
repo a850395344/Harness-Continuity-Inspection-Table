@@ -4,7 +4,10 @@
 
 面向汽车线束工艺与导通检测场景的 **Excel VBA 宏工具**，支持从不同格式的原始线束回路表中**一键批量生成多配置导通检验表**，自动完成超声焊点（单端超声/连超）聚类排序、接插件频次归一化、防水栓标记、英文线色转中文以及斑马纹/分组底色排版。
 
-> **免安装外部环境**：打开 `导通表排序重写V4.3.xlsm` 启用宏即可在 Microsoft Excel / WPS 表格中直接运行，无需 Python 或额外插件。完整版本迭代与修复记录请查看 [CHANGELOG.md](CHANGELOG.md) 或工作簿内置的 `更新日志` 页签。
+> **免安装外部环境**：打开 `导通表排序重写V4.4.xlsm` 启用宏即可在 Microsoft Excel / WPS 表格中直接运行，无需 Python 或额外插件。
+> - **作者主页**：https://halo.learnpro.com.cn
+> - **项目详情页**：https://halo.learnpro.com.cn/project-continuity
+> - **完整更新日志**：[CHANGELOG.md](CHANGELOG.md)（或查看工作簿内置 `更新日志` 页签）
 
 ---
 
@@ -28,12 +31,12 @@
 
 ```text
 Harness-Continuity-Inspection-Table/
-├── 导通表排序重写V4.3.xlsm          # 主程序（兼容 Excel/WPS，内置 V4.3 引擎与更新日志页签）
+├── 导通表排序重写V4.4.xlsm          # 主程序（兼容 Excel/WPS，内置 V4.4 引擎与更新日志页签）
 ├── src/
 │   └── ModContinuityV4.bas          # 完整 VBA 宏源代码（UTF-8，便于代码审阅与二次开发）
 ├── examples/
 │   └── 示例回路表_脱敏演示.xlsx      # 虚构脱敏的多配置演示回路表（可直接导入体验）
-├── CHANGELOG.md                     # 完整版本更新日志（V3.0 ~ V4.3）
+├── CHANGELOG.md                     # 完整版本更新日志（V3.0 ~ V4.4）
 ├── LICENSE                          # GNU General Public License v3.0
 └── README.md                        # 项目说明文档
 ```
@@ -42,7 +45,7 @@ Harness-Continuity-Inspection-Table/
 
 ## 快速开始
 
-1. 使用 **Microsoft Excel** 或 **WPS 表格** 打开 `导通表排序重写V4.3.xlsm`。
+1. 使用 **Microsoft Excel** 或 **WPS 表格** 打开 `导通表排序重写V4.4.xlsm`。
 2. 点击顶部黄色安全提示中的 **「启用内容 / 启用宏」**。
 3. 在 `操作台` Sheet 中按需调整参数（`C4:C9`）：
    - **输出模式**：同工作簿分 Sheet / 每个配置另存独立 `.xlsx`
@@ -61,18 +64,18 @@ Harness-Continuity-Inspection-Table/
 
 ## 输出导通表字段说明
 
-生成的每个配置 Sheet 固定输出 `A:H` 8 列：
+生成的每个配置 Sheet 固定输出适合直接打印的中文 `A:H` 8 列（已自动预设横向 1 页宽、每页重复首行表头与页眉页脚）：
 
 | 列 | 字段名 | 说明 |
 |---|---|---|
-| A | `circuit` | 回路号 / 线号 |
-| B | `color` | 线色（可按 `颜色表` 自动转中文） |
-| C | `gage` | 线径 / 截面积 |
-| D | `Seal_Connector` | 是否含防水接插件（含则标 `Y`） |
-| E | `pos1` | 左端接插件 / 焊点标号 |
-| F | `cav1` | 左端孔位（`L`/`R` 表示超声焊点端） |
-| G | `pos2` | 右端接插件 / 焊点标号 |
-| H | `cav2` | 右端孔位（`L`/`R` 表示超声焊点端） |
+| A | `回路号` | 回路号 / 线号 |
+| B | `线色` | 线色（默认按 `颜色表` 自动转中文） |
+| C | `线径` | 线径 / 截面积 |
+| D | `防水接插件` | 是否含防水接插件（含则标 `Y`） |
+| E | `左标号` | 左端接插件 / 焊点标号 |
+| F | `左孔位` | 左端孔位（`L`/`R` 表示超声焊点端） |
+| G | `右标号` | 右端接插件 / 焊点标号 |
+| H | `右孔位` | 右端孔位（`L`/`R` 表示超声焊点端） |
 
 ---
 

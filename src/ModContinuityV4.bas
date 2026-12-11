@@ -1,12 +1,13 @@
 Attribute VB_Name = "Module1"
-' Harness Continuity Inspection Table - VBA Macro Module (V4.3)
+' Harness Continuity Inspection Table - VBA Macro Module (V4.4)
 ' Copyright (C) 2026 a850395344 / yangchenzhao1
 ' Licensed under the GNU General Public License v3.0 (GPL-3.0)
+' Homepage: https://halo.learnpro.com.cn
 ' See LICENSE file in the project root for full license text.
 Option Explicit
 
 ' ==============================================================================
-' 导通表批量排序重写工具 V4.3（通用多模板 + 多配置一键生成 + 表名纠偏 + WPS兼容）
+' 导通表批量排序重写工具 V4.4（通用多模板 + 多配置一键生成 + 中文打印表头 + WPS兼容）
 ' 功能：
 '   1. 兼容 Microsoft Excel 与 WPS 表格（32/64位）：
 '      - 采用 Windows 原生 Unicode 文件选择框 (GetOpenFileNameW)，彻底修复 WPS 下
@@ -833,7 +834,7 @@ Public Sub BatchGenerateFromInput(Optional ByVal interactive As Boolean = True)
                   "共生成配置数：" & totalGenerated & vbCrLf & _
                   "总耗时：" & Format$(Timer - t0, "0.00") & " 秒"
         If needFiles Then doneMsg = doneMsg & vbCrLf & "独立文件目录：" & exportFolder
-        MsgBox doneMsg, vbInformation, "导通表V4.3"
+        MsgBox doneMsg, vbInformation, "导通表V4.4"
     End If
     Exit Sub
     
@@ -1721,14 +1722,14 @@ Private Sub WriteOutputSheet(ByVal ws As Worksheet, ByRef wires() As WireRec, By
     Dim outArr() As Variant
     ReDim outArr(1 To n + 1, 1 To 8)
     
-    outArr(1, 1) = "circuit"
-    outArr(1, 2) = "color"
-    outArr(1, 3) = "gage"
-    outArr(1, 4) = "Seal_Connector"
-    outArr(1, 5) = "pos1"
-    outArr(1, 6) = "cav1"
-    outArr(1, 7) = "pos2"
-    outArr(1, 8) = "cav2"
+    outArr(1, 1) = "回路号"
+    outArr(1, 2) = "线色"
+    outArr(1, 3) = "线径"
+    outArr(1, 4) = "防水接插件"
+    outArr(1, 5) = "左标号"
+    outArr(1, 6) = "左孔位"
+    outArr(1, 7) = "右标号"
+    outArr(1, 8) = "右孔位"
     
     Dim i As Long
     For i = 1 To n
@@ -1809,20 +1810,54 @@ Private Sub WriteOutputSheet(ByVal ws As Worksheet, ByRef wires() As WireRec, By
         .Font.Bold = True
         .Interior.Color = RGB(217, 225, 242)
         .HorizontalAlignment = xlCenter
+        .VerticalAlignment = xlCenter
     End With
+    ws.Rows(1).RowHeight = 23
     
     With ws.Range(ws.Cells(1, 1), ws.Cells(n + 1, 8))
         .Borders.LineStyle = xlContinuous
         .Font.Name = "微软雅黑"
         .Font.Size = 10
+        .VerticalAlignment = xlCenter
     End With
-    
-    ws.Range("D2:D" & (n + 1)).HorizontalAlignment = xlCenter
-    ws.Range("F2:F" & (n + 1)).HorizontalAlignment = xlCenter
-    ws.Range("H2:H" & (n + 1)).HorizontalAlignment = xlCenter
+    If n > 0 Then
+        ws.Range("B2:D" & (n + 1)).HorizontalAlignment = xlCenter
+        ws.Range("F2:F" & (n + 1)).HorizontalAlignment = xlCenter
+        ws.Range("H2:H" & (n + 1)).HorizontalAlignment = xlCenter
+        ws.Rows("2:" & (n + 1)).RowHeight = 19
+    End If
     ws.Range("A1:H" & (n + 1)).AutoFilter
     ws.Columns("A:H").AutoFit
-    If ws.Columns("D").ColumnWidth < 18 Then ws.Columns("D").ColumnWidth = 18
+    
+    ' 预留筛选箭头余量，避免表头文字被下拉按钮遮挡（适合打印与现场核对）
+    Dim colIdx As Long, minW As Double
+    Dim minWidths As Variant
+    minWidths = Array(13, 11, 10, 15, 15, 10, 15, 10)
+    For colIdx = 1 To 8
+        minW = CDbl(minWidths(colIdx - 1))
+        If ws.Columns(colIdx).ColumnWidth + 2.5 > minW Then
+            ws.Columns(colIdx).ColumnWidth = ws.Columns(colIdx).ColumnWidth + 2.5
+        Else
+            ws.Columns(colIdx).ColumnWidth = minW
+        End If
+    Next colIdx
+    
+    ' 打印版式预设：横向自动缩至1页宽、每页自动重复首行中文表头、页眉页脚
+    On Error Resume Next
+    With ws.PageSetup
+        .PrintTitleRows = "$1:$1"
+        .Zoom = False
+        .FitToPagesWide = 1
+        .FitToPagesTall = False
+        .CenterHorizontally = True
+        .CenterHeader = "&""微软雅黑,Bold""&12" & ws.Name & " 导通检验表"
+        .RightFooter = "第 &P 页 / 共 &N 页"
+        .LeftMargin = Application.InchesToPoints(0.35)
+        .RightMargin = Application.InchesToPoints(0.35)
+        .TopMargin = Application.InchesToPoints(0.6)
+        .BottomMargin = Application.InchesToPoints(0.5)
+    End With
+    On Error GoTo 0
 End Sub
 
 Private Sub AddRowToBatch(ByVal ws As Worksheet, ByVal rowIdx As Long, ByRef batchRng As Range, ByRef batchCnt As Long, ByRef totalRng As Range)
