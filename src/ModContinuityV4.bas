@@ -1,22 +1,85 @@
 Attribute VB_Name = "Module1"
-' Harness Continuity Inspection Table - VBA Macro Module (V4.2)
+' Harness Continuity Inspection Table - VBA Macro Module (V4.3)
 ' Copyright (C) 2026 a850395344 / yangchenzhao1
 ' Licensed under the GNU General Public License v3.0 (GPL-3.0)
 ' See LICENSE file in the project root for full license text.
 Option Explicit
 
 ' ==============================================================================
-' 导通表批量排序重写工具 V4.2（通用多模板 + 多配置一键生成 + 表名智能纠偏）
+' 导通表批量排序重写工具 V4.3（通用多模板 + 多配置一键生成 + 表名纠偏 + WPS兼容）
 ' 功能：
-'   1. 通用多模板自适应识别：
+'   1. 兼容 Microsoft Excel 与 WPS 表格（32/64位）：
+'      - 采用 Windows 原生 Unicode 文件选择框 (GetOpenFileNameW)，彻底修复 WPS 下
+'        点击 FileDialog【浏览】窗口直接消失的问题，失败时自动降级 GetOpenFilename
+'   2. 通用多模板自适应识别与表名智能纠偏：
 '      - 支持单行表头、双行合并表头（自动定位叶子行，修复父表头误判）
 '      - 智能提取配置表头名称（保留单元格原始显示格式，自动处理通用子行与上行配对）
 '      - 自动清洗换行符/首尾单引号/非法字符，过滤数量/状态/屏蔽等非配置属性列
 '      - 兼容自定义【模板列映射】兜底（L4:L15，含可选【配置表头行号】）
-'   2. 支持多配置一次批量生成（同工作簿分Sheet / 独立导出多个xlsx / 两者兼顾）
-'   3. 支持内置【颜色表】自动把单色/双色线色转为中文，内置【更新日志】追溯版本
-'   4. 纯内存数组 + 标准并查集（Union-Find）+ 快速排序，无行数上限
+'   3. 支持多配置一次批量生成（同工作簿分Sheet / 独立导出多个xlsx / 两者兼顾）
+'   4. 支持内置【颜色表】自动把单色/双色线色转为中文，内置【更新日志】追溯版本
+'   5. 纯内存数组 + 标准并查集（Union-Find）+ 快速排序，无行数上限
 ' ==============================================================================
+
+#If VBA7 Then
+    Private Type OPENFILENAMEW
+        lStructSize       As Long
+        hwndOwner         As LongPtr
+        hInstance         As LongPtr
+        lpstrFilter       As LongPtr
+        lpstrCustomFilter As LongPtr
+        nMaxCustFilter    As Long
+        nFilterIndex      As Long
+        lpstrFile         As LongPtr
+        nMaxFile          As Long
+        lpstrFileTitle    As LongPtr
+        nMaxFileTitle     As Long
+        lpstrInitialDir   As LongPtr
+        lpstrTitle        As LongPtr
+        Flags             As Long
+        nFileOffset       As Integer
+        nFileExtension    As Integer
+        lpstrDefExt       As LongPtr
+        lCustData         As LongPtr
+        lpfnHook          As LongPtr
+        lpTemplateName    As LongPtr
+        pvReserved        As LongPtr
+        dwReserved        As Long
+        FlagsEx           As Long
+    End Type
+    Private Declare PtrSafe Function GetOpenFileNameW Lib "comdlg32.dll" (ByRef pOpenfilename As OPENFILENAMEW) As Long
+    Private Declare PtrSafe Function CommDlgExtendedError Lib "comdlg32.dll" () As Long
+    Private Declare PtrSafe Function GetActiveWindow Lib "user32.dll" () As LongPtr
+#Else
+    Private Type OPENFILENAMEW
+        lStructSize       As Long
+        hwndOwner         As Long
+        hInstance         As Long
+        lpstrFilter       As Long
+        lpstrCustomFilter As Long
+        nMaxCustFilter    As Long
+        nFilterIndex      As Long
+        lpstrFile         As Long
+        nMaxFile          As Long
+        lpstrFileTitle    As Long
+        nMaxFileTitle     As Long
+        lpstrInitialDir   As Long
+        lpstrTitle        As Long
+        Flags             As Long
+        nFileOffset       As Integer
+        nFileExtension    As Integer
+        lpstrDefExt       As Long
+        lCustData         As Long
+        lpfnHook          As Long
+        lpTemplateName    As Long
+        pvReserved        As Long
+        dwReserved        As Long
+        FlagsEx           As Long
+    End Type
+    Private Declare Function GetOpenFileNameW Lib "comdlg32.dll" (ByRef pOpenfilename As OPENFILENAMEW) As Long
+    Private Declare Function CommDlgExtendedError Lib "comdlg32.dll" () As Long
+    Private Declare Function GetActiveWindow Lib "user32.dll" () As Long
+#End If
 
 Private Type WireRec
     Circuit As String
@@ -82,21 +145,89 @@ End Sub
 ' 入口 1：一键导入原始回路表并批量生成
 ' ------------------------------------------------------------------------------
 Public Sub ImportAndGenerateAll()
-    Dim fd As FileDialog
     Dim filePath As String
-    Set fd = Application.FileDialog(msoFileDialogFilePicker)
-    With fd
-        .Title = "请选择原始回路表（.xls / .xlsx / .xlsm / .xlsb / .csv）"
-        .AllowMultiSelect = False
-        .Filters.Clear
-        .Filters.Add "Excel / CSV 文件", "*.xls;*.xlsx;*.xlsm;*.xlsb;*.csv"
-        .Filters.Add "所有文件", "*.*"
-        If .Show <> -1 Then Exit Sub
-        filePath = .SelectedItems(1)
-    End With
+    filePath = PickSourceFile()
+    If Trim$(filePath) = "" Then Exit Sub
     
     ImportFromFileAndGenerate filePath, True
 End Sub
+
+' 原生 Windows Unicode 文件选择框（绕开 WPS 的 FileDialog 云盘壳导致点“浏览”窗口消失的 Bug）
+Private Function PickSourceFile() As String
+    Dim filePath As String
+    Dim useFallback As Boolean
+    useFallback = False
+    
+    On Error GoTo FallbackDialog
+    Dim ofn As OPENFILENAMEW
+    Dim strFilter As String
+    Dim strFile As String
+    Dim strTitle As String
+    Dim strInitDir As String
+    
+    strFilter = "Excel / CSV 文件 (*.xls;*.xlsx;*.xlsm;*.xlsb;*.csv)" & vbNullChar & _
+                "*.xls;*.xlsx;*.xlsm;*.xlsb;*.csv" & vbNullChar & _
+                "所有文件 (*.*)" & vbNullChar & _
+                "*.*" & vbNullChar & vbNullChar
+    strFile = String$(2048, vbNullChar)
+    strTitle = "请选择原始回路表（.xls / .xlsx / .xlsm / .xlsb / .csv）" & vbNullChar
+    
+    ofn.lStructSize = LenB(ofn)
+    On Error Resume Next
+    ofn.hwndOwner = Application.hWnd
+    If ofn.hwndOwner = 0 Then ofn.hwndOwner = GetActiveWindow()
+    On Error GoTo FallbackDialog
+    
+    ofn.lpstrFilter = StrPtr(strFilter)
+    ofn.nFilterIndex = 1
+    ofn.lpstrFile = StrPtr(strFile)
+    ofn.nMaxFile = Len(strFile)
+    ofn.lpstrTitle = StrPtr(strTitle)
+    If Trim$(ThisWorkbook.Path) <> "" Then
+        strInitDir = ThisWorkbook.Path & vbNullChar
+        ofn.lpstrInitialDir = StrPtr(strInitDir)
+    End If
+    ' OFN_EXPLORER(&H80000) Or OFN_FILEMUSTEXIST(&H1000) Or OFN_PATHMUSTEXIST(&H800) Or OFN_NOCHANGEDIR(&H8) Or OFN_HIDEREADONLY(&H4)
+    ofn.Flags = &H8180C
+    
+    Dim ret As Long
+    ret = GetOpenFileNameW(ofn)
+    If ret <> 0 Then
+        Dim nulPos As Long
+        nulPos = InStr(1, strFile, vbNullChar)
+        If nulPos > 1 Then
+            filePath = Left$(strFile, nulPos - 1)
+        Else
+            filePath = Trim$(strFile)
+        End If
+        PickSourceFile = filePath
+        Exit Function
+    Else
+        ' CommDlgExtendedError = 0 表示用户主动点击了取消；非 0 表示 API 调用异常，自动降级
+        If CommDlgExtendedError() = 0 Then
+            PickSourceFile = ""
+            Exit Function
+        Else
+            useFallback = True
+        End If
+    End If
+    
+FallbackDialog:
+    If (Err.Number <> 0) Or useFallback Then
+        Err.Clear
+        On Error Resume Next
+        Dim picked As Variant
+        Dim ff As String
+        ff = "Excel / CSV 文件 (*.xls;*.xlsx;*.xlsm;*.xlsb;*.csv),*.xls;*.xlsx;*.xlsm;*.xlsb;*.csv,所有文件 (*.*),*.*"
+        picked = Application.GetOpenFilename(FileFilter:=ff, Title:="请选择原始回路表（.xls / .xlsx / .xlsm / .xlsb / .csv）", MultiSelect:=False)
+        On Error GoTo 0
+        If VarType(picked) <> vbBoolean Then
+            PickSourceFile = Trim$(CStr(picked))
+        Else
+            PickSourceFile = ""
+        End If
+    End If
+End Function
 
 ' 供自动化调用或按钮调用的通用导入+生成过程
 Public Sub ImportFromFileAndGenerate(ByVal filePath As String, Optional ByVal interactive As Boolean = True, Optional ByVal sheetIndexOverride As Long = 0)
@@ -702,7 +833,7 @@ Public Sub BatchGenerateFromInput(Optional ByVal interactive As Boolean = True)
                   "共生成配置数：" & totalGenerated & vbCrLf & _
                   "总耗时：" & Format$(Timer - t0, "0.00") & " 秒"
         If needFiles Then doneMsg = doneMsg & vbCrLf & "独立文件目录：" & exportFolder
-        MsgBox doneMsg, vbInformation, "导通表V4.2"
+        MsgBox doneMsg, vbInformation, "导通表V4.3"
     End If
     Exit Sub
     

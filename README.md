@@ -4,7 +4,7 @@
 
 面向汽车线束工艺与导通检测场景的 **Excel VBA 宏工具**，支持从不同格式的原始线束回路表中**一键批量生成多配置导通检验表**，自动完成超声焊点（单端超声/连超）聚类排序、接插件频次归一化、防水栓标记、英文线色转中文以及斑马纹/分组底色排版。
 
-> **免安装外部环境**：打开 `导通表排序重写V4.2.xlsm` 启用宏即可在 Microsoft Excel 中直接运行，无需 Python 或额外插件。完整版本迭代与修复记录请查看 [CHANGELOG.md](CHANGELOG.md) 或工作簿内置的 `更新日志` 页签。
+> **免安装外部环境**：打开 `导通表排序重写V4.3.xlsm` 启用宏即可在 Microsoft Excel / WPS 表格中直接运行，无需 Python 或额外插件。完整版本迭代与修复记录请查看 [CHANGELOG.md](CHANGELOG.md) 或工作簿内置的 `更新日志` 页签。
 
 ---
 
@@ -28,12 +28,12 @@
 
 ```text
 Harness-Continuity-Inspection-Table/
-├── 导通表排序重写V4.2.xlsm          # 主程序（打开启用宏即可使用，内置 V4.2 引擎与更新日志页签）
+├── 导通表排序重写V4.3.xlsm          # 主程序（兼容 Excel/WPS，内置 V4.3 引擎与更新日志页签）
 ├── src/
 │   └── ModContinuityV4.bas          # 完整 VBA 宏源代码（UTF-8，便于代码审阅与二次开发）
 ├── examples/
 │   └── 示例回路表_脱敏演示.xlsx      # 虚构脱敏的多配置演示回路表（可直接导入体验）
-├── CHANGELOG.md                     # 完整版本更新日志（V3.0 ~ V4.2）
+├── CHANGELOG.md                     # 完整版本更新日志（V3.0 ~ V4.3）
 ├── LICENSE                          # GNU General Public License v3.0
 └── README.md                        # 项目说明文档
 ```
@@ -42,7 +42,7 @@ Harness-Continuity-Inspection-Table/
 
 ## 快速开始
 
-1. 使用 **Microsoft Excel**（推荐 Excel 2016 / 2019 / 2021 / Microsoft 365）打开 `导通表排序重写V4.2.xlsm`。
+1. 使用 **Microsoft Excel** 或 **WPS 表格** 打开 `导通表排序重写V4.3.xlsm`。
 2. 点击顶部黄色安全提示中的 **「启用内容 / 启用宏」**。
 3. 在 `操作台` Sheet 中按需调整参数（`C4:C9`）：
    - **输出模式**：同工作簿分 Sheet / 每个配置另存独立 `.xlsx`

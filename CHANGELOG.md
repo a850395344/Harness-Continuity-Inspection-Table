@@ -4,6 +4,17 @@
 
 ---
 
+## [V4.3.0] - 2026-12-11
+
+### 修复（WPS 表格兼容）
+- **彻底修复 WPS 表格下点击「一键导入」→ 点击「浏览」后窗口直接消失的问题**：原 `Application.FileDialog(msoFileDialogFilePicker)` 在 WPS 中会套用 WPS 云盘选择框外壳，点击左下角「浏览」切本地磁盘时会提前结束并返回取消。现改用 **Windows 原生 Unicode 文件选择框 API（`GetOpenFileNameW`，兼容 32/64 位 Microsoft Excel 与 WPS，默认定位至当前工作簿目录）**，若系统异常则自动降级为 `Application.GetOpenFilename`。
+
+### 优化
+- 适度加宽 `操作台` `H` 列与 `M` 列说明区域宽度，避免 WPS / Excel 下右侧提示文本边缘裁切。
+- 主程序工作簿同步升版为 `导通表排序重写V4.3.xlsm`。
+
+---
+
 ## [V4.2.0] - 2026-12-11
 
 ### 修复（表名识别与命名纠偏）
