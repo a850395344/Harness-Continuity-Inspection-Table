@@ -1,20 +1,20 @@
 Attribute VB_Name = "Module1"
-' Harness Continuity Inspection Table - VBA Macro Module
+' Harness Continuity Inspection Table - VBA Macro Module (V4.2)
 ' Copyright (C) 2026 a850395344 / yangchenzhao1
 ' Licensed under the GNU General Public License v3.0 (GPL-3.0)
 ' See LICENSE file in the project root for full license text.
 Option Explicit
 
 ' ==============================================================================
-' 导通表批量排序重写工具 V4.1（通用多模板 + 多配置一键生成）
+' 导通表批量排序重写工具 V4.2（通用多模板 + 多配置一键生成 + 表名智能纠偏）
 ' 功能：
 '   1. 通用多模板自适应识别：
-'      - 支持单行表头、双行合并表头（如 左端/右端、From/To、A端/B端）
-'      - 支持中英文常见别名、重复列名按左右顺序自动配对
-'      - 智能识别配置矩阵列（支持 X / 1 / Y / √ / ● 等标记，自动跳过备注/长度列）
-'      - 兼容自定义【模板列映射】兜底，任何奇葩模板填一次列字母即可导入
+'      - 支持单行表头、双行合并表头（自动定位叶子行，修复父表头误判）
+'      - 智能提取配置表头名称（保留单元格原始显示格式，自动处理通用子行与上行配对）
+'      - 自动清洗换行符/首尾单引号/非法字符，过滤数量/状态/屏蔽等非配置属性列
+'      - 兼容自定义【模板列映射】兜底（L4:L15，含可选【配置表头行号】）
 '   2. 支持多配置一次批量生成（同工作簿分Sheet / 独立导出多个xlsx / 两者兼顾）
-'   3. 支持内置【颜色表】自动把单色/双色线色转为中文
+'   3. 支持内置【颜色表】自动把单色/双色线色转为中文，内置【更新日志】追溯版本
 '   4. 纯内存数组 + 标准并查集（Union-Find）+ 快速排序，无行数上限
 ' ==============================================================================
 
@@ -39,6 +39,7 @@ End Type
 
 Private Type TemplateMap
     HeaderRow As Long
+    CfgHeaderRow As Long
     ColCir As Long
     ColColor As Long
     ColGage As Long
@@ -49,6 +50,7 @@ Private Type TemplateMap
     ColWp1 As Long
     ColWp2 As Long
     ColCfgText As Long
+    ColDrawNo As Long
     CfgStartCol As Long
     CfgEndCol As Long
     ForceSingle As Boolean
@@ -59,6 +61,7 @@ Private Const SH_DASH As String = "操作台"
 Private Const SH_INPUT As String = "input"
 Private Const SH_SEAL As String = "seal"
 Private Const SH_COLOR As String = "颜色表"
+Private Const SH_LOG As String = "更新日志"
 
 ' ------------------------------------------------------------------------------
 ' 按钮入口（无参数，确保按钮与 Alt+F8 宏列表直接可见可调用）
@@ -166,7 +169,7 @@ Public Sub ImportFromFileAndGenerate(ByVal filePath As String, Optional ByVal in
         If interactive Then
             MsgBox "未能自动识别该模板的表头列（需要至少识别出：回路号、左标号、右标号）。" & vbCrLf & vbCrLf & _
                    "【源表第 1 页前几行预览】" & vbCrLf & previewInfo & vbCrLf & _
-                   "解决方法：请在【操作台】右侧【自定义模板列映射】区（L4:L14）填入对应列字母" & _
+                   "解决方法：请在【操作台】右侧【自定义模板列映射】区（L4:L15）填入对应列字母" & _
                    "（例如 回路号=C、左标号=J、右标号=N、配置列=T:AE），再点一次导入即可兼容任意模板！", _
                    vbExclamation, "需要配置模板列映射"
         End If
@@ -244,7 +247,7 @@ Public Sub ImportFromFileAndGenerate(ByVal filePath As String, Optional ByVal in
         GoTo CleanupNoData
     End If
     
-    ' 识别有效配置列
+    ' 识别有效配置列（V4.2：使用单元格显示文本 .Text，修复双行父/子表头及通用子标题误判）
     Dim cfgCols() As Long
     Dim cfgNames() As String
     Dim cfgCnt As Long
@@ -269,20 +272,24 @@ Public Sub ImportFromFileAndGenerate(ByVal filePath As String, Optional ByVal in
         Dim isExplicitCfgRange As Boolean
         isExplicitCfgRange = (userMap.CfgStartCol > 0)
         
+        Dim cfgHdrRow As Long
+        cfgHdrRow = curMap.CfgHeaderRow
+        If cfgHdrRow <= 0 Then cfgHdrRow = hdrRow
+        
         For c = cStart To cEnd
             If c > UBound(srcArr, 2) Then Exit For
             ' 跳过已映射为基础数据列的列
             If IsCoreCol(c, curMap) Then GoTo NextCfgCol
             
             Dim rawHdr As String
-            rawHdr = Trim$(SafeVal(srcArr(1, c)))
-            ' 若当前表头单元格为空但上行合并单元格有值，尝试取上行
-            If rawHdr = "" And hdrRow > 1 Then
-                rawHdr = Trim$(GetMergedCellText(wsSrc, hdrRow - 1, c))
+            If curMap.CfgHeaderRow > 0 Then
+                rawHdr = GetCellDisplayText(wsSrc, cfgHdrRow, c)
+            Else
+                rawHdr = ResolveConfigColHeader(wsSrc, hdrRow, c)
             End If
             If rawHdr = "" Or Left$(rawHdr, 1) = "#" Then GoTo NextCfgCol
             
-            ' 自动模式下跳过明显非配置列（备注/长度/变更等）
+            ' 自动模式下跳过明显非配置列（备注/长度/数量/屏蔽/状态/变更等）
             If Not isExplicitCfgRange Then
                 If IsNonConfigHeader(NormalizeHeader(rawHdr)) Then GoTo NextCfgCol
             End If
@@ -316,11 +323,30 @@ Public Sub ImportFromFileAndGenerate(ByVal filePath As String, Optional ByVal in
             End If
 NextCfgCol:
         Next c
+        
+        ' 二次智能纠偏：若未手动指定配置表头行，且所有配置列在 hdrRow 上同名重复（如全叫“版本1”/“配置”），
+        ' 而上一行（hdrRow - 1）存在互不相同的单列表头，则自动采用上一行作为真实配置名
+        If curMap.CfgHeaderRow = 0 And cfgCnt >= 2 And hdrRow > 1 Then
+            PromoteUpperConfigNamesIfRepeated wsSrc, hdrRow, cfgCols, cfgNames, cfgCnt
+        End If
+    End If
+    
+    ' 若未检测到配置矩阵且未强制单配置，尝试按唯一图纸号或源 Sheet 名自动命名单配置结果
+    Dim autoSingleName As String
+    autoSingleName = ""
+    If cfgCnt = 0 And (Not curMap.ForceSingle) Then
+        autoSingleName = ResolveSingleConfigName(wsSrc, srcArr, validRows, validCnt, curMap)
     End If
     
     ' 准备写入 input 表数组
     Dim totalOutCols As Long
-    totalOutCols = 7 + cfgCnt
+    If cfgCnt > 0 Then
+        totalOutCols = 7 + cfgCnt
+    ElseIf autoSingleName <> "" Then
+        totalOutCols = 8
+    Else
+        totalOutCols = 7
+    End If
     Dim inArr() As Variant
     ReDim inArr(1 To validCnt + 1, 1 To totalOutCols)
     
@@ -332,9 +358,13 @@ NextCfgCol:
     inArr(1, 6) = "pos2"
     inArr(1, 7) = "cav2"
     Dim ci As Long
-    For ci = 1 To cfgCnt
-        inArr(1, 7 + ci) = cfgNames(ci)
-    Next ci
+    If cfgCnt > 0 Then
+        For ci = 1 To cfgCnt
+            inArr(1, 7 + ci) = cfgNames(ci)
+        Next ci
+    ElseIf autoSingleName <> "" Then
+        inArr(1, 8) = autoSingleName
+    End If
     
     ' 密封件提取策略：是(清空重建) / 是(追加合并) / 否(仅用现有seal表)
     Dim sealOpt As String
@@ -369,11 +399,15 @@ NextCfgCol:
         inArr(idx + 1, 6) = sPos2
         If curMap.ColCav2 > 0 Then inArr(idx + 1, 7) = Trim$(SafeVal(srcArr(srcR, curMap.ColCav2)))
         
-        For ci = 1 To cfgCnt
-            If IsConfigActive(srcArr(srcR, cfgCols(ci))) Then
-                inArr(idx + 1, 7 + ci) = "X"
-            End If
-        Next ci
+        If cfgCnt > 0 Then
+            For ci = 1 To cfgCnt
+                If IsConfigActive(srcArr(srcR, cfgCols(ci))) Then
+                    inArr(idx + 1, 7 + ci) = "X"
+                End If
+            Next ci
+        ElseIf autoSingleName <> "" Then
+            inArr(idx + 1, 8) = "X"
+        End If
         
         If extractSeal Then
             If curMap.ColWp1 > 0 Then
@@ -668,7 +702,7 @@ Public Sub BatchGenerateFromInput(Optional ByVal interactive As Boolean = True)
                   "共生成配置数：" & totalGenerated & vbCrLf & _
                   "总耗时：" & Format$(Timer - t0, "0.00") & " 秒"
         If needFiles Then doneMsg = doneMsg & vbCrLf & "独立文件目录：" & exportFolder
-        MsgBox doneMsg, vbInformation, "导通表V4.1"
+        MsgBox doneMsg, vbInformation, "导通表V4.2"
     End If
     Exit Sub
     
@@ -683,7 +717,7 @@ End Sub
 Public Sub ClearGeneratedSheets(Optional ByVal interactive As Boolean = True)
     Dim prevAlerts As Boolean, prevScreen As Boolean
     If interactive Then
-        If MsgBox("将删除除【操作台】【input】【seal】【颜色表】之外的所有生成结果 Sheet，确认继续？", vbQuestion + vbYesNo, "确认清空") <> vbYes Then
+        If MsgBox("将删除除【操作台】【input】【seal】【颜色表】【更新日志】之外的所有生成结果 Sheet，确认继续？", vbQuestion + vbYesNo, "确认清空") <> vbYes Then
             Exit Sub
         End If
     End If
@@ -723,7 +757,7 @@ Private Function DeleteNonSystemSheets() As Long
     For i = ThisWorkbook.Worksheets.Count To 1 Step -1
         Dim shName As String
         shName = ThisWorkbook.Worksheets(i).Name
-        If shName <> SH_DASH And shName <> SH_INPUT And shName <> SH_SEAL And shName <> SH_COLOR Then
+        If shName <> SH_DASH And shName <> SH_INPUT And shName <> SH_SEAL And shName <> SH_COLOR And shName <> SH_LOG Then
             ThisWorkbook.Worksheets(i).Delete
             delCnt = delCnt + 1
         End If
@@ -776,6 +810,13 @@ Private Function ReadUserTemplateMap(ByVal wsDash As Worksheet, ByRef hasAny As 
         End If
     End If
     
+    Dim vCfgRow As String
+    vCfgRow = Trim$(SafeVal(wsDash.Range("L15").Value2))
+    If IsNumeric(vCfgRow) And vCfgRow <> "" Then
+        m.CfgHeaderRow = CLng(vCfgRow)
+        If m.CfgHeaderRow > 0 Then hasAny = True
+    End If
+    
     If m.ColCir > 0 Or m.ColColor > 0 Or m.ColGage > 0 Or m.ColPos1 > 0 Or _
        m.ColCav1 > 0 Or m.ColPos2 > 0 Or m.ColCav2 > 0 Or m.ColWp1 > 0 Or m.ColWp2 > 0 Then
         hasAny = True
@@ -820,6 +861,7 @@ Private Function ResolveSheetTemplateMap(ByVal ws As Worksheet, ByRef userMap As
     ' 用户显式指定的列优先覆盖
     If hasUserMap Then
         If userMap.HeaderRow > 0 Then autoMap.HeaderRow = userMap.HeaderRow
+        If userMap.CfgHeaderRow > 0 Then autoMap.CfgHeaderRow = userMap.CfgHeaderRow
         If userMap.ColCir > 0 Then autoMap.ColCir = userMap.ColCir
         If userMap.ColColor > 0 Then autoMap.ColColor = userMap.ColColor
         If userMap.ColGage > 0 Then autoMap.ColGage = userMap.ColGage
@@ -849,11 +891,30 @@ Private Function AutoDetectTemplateMap(ByVal ws As Worksheet) As TemplateMap
     For r = 1 To maxScanR
         curMap = AnalyzeHeaderRow(ws, r)
         If curMap.ColCir > 0 And curMap.ColPos1 > 0 And curMap.ColPos2 > 0 Then
-            If curMap.MatchScore > bestMap.MatchScore Then
+            ' 分数相等时优先取更靠下的叶子表头行（防止双行合并表头误选上行父分组）
+            If curMap.MatchScore >= bestMap.MatchScore Then
                 bestMap = curMap
             End If
         End If
     Next r
+    
+    ' 若选中的核心表头单元格向下竖向合并至下一行（双行合并表头），则推进至表头区域最底行
+    If bestMap.HeaderRow > 0 And bestMap.ColCir > 0 Then
+        Dim bottomR As Long, tmpBottom As Long
+        bottomR = bestMap.HeaderRow
+        tmpBottom = GetMergedBottomRow(ws, bestMap.HeaderRow, bestMap.ColCir)
+        If tmpBottom > bottomR Then bottomR = tmpBottom
+        tmpBottom = GetMergedBottomRow(ws, bestMap.HeaderRow, bestMap.ColPos1)
+        If tmpBottom > bottomR Then bottomR = tmpBottom
+        tmpBottom = GetMergedBottomRow(ws, bestMap.HeaderRow, bestMap.ColPos2)
+        If tmpBottom > bottomR Then bottomR = tmpBottom
+        If bottomR > bestMap.HeaderRow Then
+            curMap = AnalyzeHeaderRow(ws, bottomR)
+            If curMap.ColCir > 0 And curMap.ColPos1 > 0 And curMap.ColPos2 > 0 Then
+                bestMap = curMap
+            End If
+        End If
+    End If
     
     AutoDetectTemplateMap = bestMap
 End Function
@@ -897,6 +958,11 @@ Private Function AnalyzeHeaderRow(ByVal ws As Worksheet, ByVal r As Long) As Tem
         sideHint = DetectSideHint(hUp)
         If sideHint = 0 Then sideHint = DetectSideHint(hCur)
         
+        ' 0. 图纸号（用于单配置源表自动命名）
+        If m.ColDrawNo = 0 And (hCur = "图纸号" Or hCur = "图号" Or hCur = "总成图号" Or hCur = "零件图号" Or hCur = "drawingno" Or hCur = "partno") Then
+            m.ColDrawNo = c
+        End If
+        
         ' 1. 回路号
         If m.ColCir = 0 And IsCircuitHeader(hCur) Then
             m.ColCir = c
@@ -918,10 +984,12 @@ Private Function AnalyzeHeaderRow(ByVal ws As Worksheet, ByVal r As Long) As Tem
             GoTo NextCol
         End If
         
-        ' 4. 配置表达式列
+        ' 4. 配置表达式列（仅匹配单列单元格，排除横向跨列合并的父分组标题“配置”）
         If m.ColCfgText = 0 And IsConfigTextHeader(hCur) Then
-            m.ColCfgText = c
-            m.MatchScore = m.MatchScore + 5
+            If ws.Cells(r, c).MergeArea.Columns.Count = 1 Then
+                m.ColCfgText = c
+                m.MatchScore = m.MatchScore + 5
+            End If
             GoTo NextCol
         End If
         
@@ -1090,15 +1158,159 @@ Private Function IsNonConfigHeader(ByVal h As String) As Boolean
     If h = "" Then IsNonConfigHeader = True: Exit Function
     Select Case h
         Case "备注", "说明", "变更", "变更内容", "变更备注", "长度", "净长度", "下线长度", "线长", _
-             "版本", "序号", "图纸号", "图号", "基线号", "绞合线", "线种", "供应商零件号", "零件号", _
-             "num1", "num2", "type", "remark", "remarks", "note", "notes", "length", "comment"
+             "版本", "版本号", "修订", "序号", "图纸号", "图号", "基线号", "绞合线", "线种", "供应商零件号", "零件号", _
+             "数量", "用量", "个数", "根数", "条数", "单价", "重量", "质量", "成本", _
+             "屏蔽", "是否屏蔽", "双绞", "是否双绞", "绞合", "是否绞合", "状态", "检验", "抽检", "导通", _
+             "有效", "启用", "删除", "新增", "修改", "热缩管", "波纹管", "套管", "胶带", "扎带", _
+             "num1", "num2", "type", "remark", "remarks", "note", "notes", "length", "comment", _
+             "qty", "quantity", "count", "shield", "shielded", "twisted", "status", "active", _
+             "delete", "check", "test", "price", "weight", "rev", "revision", "version"
             IsNonConfigHeader = True
         Case Else
             IsNonConfigHeader = (InStr(1, h, "备注") > 0) Or (InStr(1, h, "说明") > 0) Or _
                                 (InStr(1, h, "长度") > 0) Or (InStr(1, h, "变更") > 0) Or _
                                 (InStr(1, h, "端子") > 0) Or (InStr(1, h, "防水") > 0) Or _
-                                (InStr(1, h, "孔位") > 0) Or (InStr(1, h, "零件") > 0)
+                                (InStr(1, h, "孔位") > 0) Or (InStr(1, h, "零件") > 0) Or _
+                                (InStr(1, h, "数量") > 0) Or (InStr(1, h, "屏蔽") > 0) Or _
+                                (InStr(1, h, "双绞") > 0) Or (InStr(1, h, "绞合") > 0) Or _
+                                (InStr(1, h, "单价") > 0) Or (InStr(1, h, "重量") > 0)
     End Select
+End Function
+
+Private Function IsGenericSubConfigHeader(ByVal h As String) As Boolean
+    Select Case h
+        Case "适用", "是否适用", "状态", "标记", "选配", "配置", "装车", "是否装车", _
+             "勾选", "选用", "有效", "使用", "适用性", "x", "√", "status", "apply", "use", "flag", "mark"
+            IsGenericSubConfigHeader = True
+        Case Else
+            IsGenericSubConfigHeader = False
+    End Select
+End Function
+
+Private Function GetMergedBottomRow(ByVal ws As Worksheet, ByVal r As Long, ByVal c As Long) As Long
+    Dim rng As Range
+    Set rng = ws.Cells(r, c)
+    If rng.MergeCells Then
+        GetMergedBottomRow = rng.MergeArea.Row + rng.MergeArea.Rows.Count - 1
+    Else
+        GetMergedBottomRow = r
+    End If
+End Function
+
+Private Function GetCellDisplayText(ByVal ws As Worksheet, ByVal r As Long, ByVal c As Long) As String
+    Dim rng As Range, target As Range
+    Set rng = ws.Cells(r, c)
+    If rng.MergeCells Then
+        Set target = rng.MergeArea.Cells(1, 1)
+    Else
+        Set target = rng
+    End If
+    If IsError(target.Value2) Or IsEmpty(target.Value2) Then
+        GetCellDisplayText = ""
+        Exit Function
+    End If
+    Dim txt As String
+    txt = Trim$(target.Text)
+    If txt <> "" And Left$(txt, 1) <> "#" And InStr(1, txt, "###", vbBinaryCompare) = 0 Then
+        GetCellDisplayText = txt
+    Else
+        GetCellDisplayText = Trim$(SafeVal(target.Value2))
+    End If
+End Function
+
+' 仅在单元格未横向跨多列合并时返回文本（防止“车型配置矩阵”等父分组标题泄漏到单列配置名）
+Private Function GetSingleColHeaderText(ByVal ws As Worksheet, ByVal r As Long, ByVal c As Long) As String
+    Dim rng As Range
+    Set rng = ws.Cells(r, c)
+    If rng.MergeCells Then
+        If rng.MergeArea.Columns.Count > 1 Then
+            GetSingleColHeaderText = ""
+            Exit Function
+        End If
+    End If
+    GetSingleColHeaderText = GetCellDisplayText(ws, r, c)
+End Function
+
+' 智能解析单个配置列的表头名称（自动兼容竖向合并、通用子行回溯上行、拒绝跨列分组标题泄漏）
+Private Function ResolveConfigColHeader(ByVal ws As Worksheet, ByVal hdrRow As Long, ByVal c As Long) As String
+    Dim curTxt As String, upTxt As String
+    curTxt = GetSingleColHeaderText(ws, hdrRow, c)
+    upTxt = ""
+    If hdrRow > 1 Then
+        upTxt = GetSingleColHeaderText(ws, hdrRow - 1, c)
+    End If
+    
+    If curTxt = "" Then
+        ' 当前行空白时，仅当上一行是单列表头（或与当前行竖向合并）才回溯上一行
+        If upTxt <> "" And Not IsGenericSubConfigHeader(NormalizeHeader(upTxt)) Then
+            ResolveConfigColHeader = upTxt
+        Else
+            ResolveConfigColHeader = ""
+        End If
+    ElseIf IsGenericSubConfigHeader(NormalizeHeader(curTxt)) And upTxt <> "" And Not IsGenericSubConfigHeader(NormalizeHeader(upTxt)) Then
+        ' 当前行是“适用/状态/标记”等通用子标题且上一行有单列真实配置名时，取上一行
+        ResolveConfigColHeader = upTxt
+    Else
+        ResolveConfigColHeader = curTxt
+    End If
+End Function
+
+Private Sub PromoteUpperConfigNamesIfRepeated(ByVal ws As Worksheet, ByVal hdrRow As Long, ByRef cfgCols() As Long, ByRef cfgNames() As String, ByVal cfgCnt As Long)
+    Dim dCur As Object, dUp As Object
+    Set dCur = CreateObject("Scripting.Dictionary"): dCur.CompareMode = vbTextCompare
+    Set dUp = CreateObject("Scripting.Dictionary"): dUp.CompareMode = vbTextCompare
+    Dim i As Long, uTxt As String
+    Dim upNames() As String
+    ReDim upNames(1 To cfgCnt)
+    
+    For i = 1 To cfgCnt
+        dCur(cfgNames(i)) = 1
+        uTxt = GetSingleColHeaderText(ws, hdrRow - 1, cfgCols(i))
+        If uTxt = "" Or Left$(uTxt, 1) = "#" Then Exit Sub
+        upNames(i) = uTxt
+        dUp(uTxt) = 1
+    Next i
+    
+    ' 若当前行全部配置名高度重复（唯一值仅为1个）而上一行每个配置名互不相同，则用上一行替代
+    If dCur.Count = 1 And dUp.Count > dCur.Count Then
+        For i = 1 To cfgCnt
+            cfgNames(i) = upNames(i)
+        Next i
+    End If
+End Sub
+
+Private Function ResolveSingleConfigName(ByVal wsSrc As Worksheet, ByRef srcArr As Variant, ByRef validRows() As Long, ByVal validCnt As Long, ByRef m As TemplateMap) As String
+    ' 1. 若源表有“图纸号”列且所有有效行同属一个图纸号，优先采用该图纸号
+    If m.ColDrawNo > 0 And m.ColDrawNo <= UBound(srcArr, 2) Then
+        Dim firstDraw As String, curDraw As String, i As Long
+        firstDraw = ""
+        For i = 1 To validCnt
+            curDraw = Trim$(SafeVal(srcArr(validRows(i), m.ColDrawNo)))
+            If curDraw <> "" Then
+                If firstDraw = "" Then
+                    firstDraw = curDraw
+                ElseIf StrComp(firstDraw, curDraw, vbTextCompare) <> 0 Then
+                    firstDraw = ""
+                    Exit For
+                End If
+            End If
+        Next i
+        If firstDraw <> "" Then
+            ResolveSingleConfigName = firstDraw
+            Exit Function
+        End If
+    End If
+    
+    ' 2. 否则若源 Sheet 名不是泛用名（Sheet1/回路表/导通表等），采用源 Sheet 名
+    Dim sn As String, nsn As String
+    sn = Trim$(wsSrc.Name)
+    nsn = NormalizeHeader(sn)
+    If sn <> "" And Left$(nsn, 5) <> "sheet" And nsn <> "回路表" And nsn <> "线束回路表" And _
+       nsn <> "线束回路明细" And nsn <> "导通表" And nsn <> "wirelist" And nsn <> "input" And nsn <> "output" Then
+        ResolveSingleConfigName = sn
+    Else
+        ResolveSingleConfigName = ""
+    End If
 End Function
 
 Private Function IsStandardConfigToken(ByVal s As String) As Boolean
@@ -1138,6 +1350,10 @@ Private Function GetTrueLastCol(ByVal ws As Worksheet, ByVal hdrRow As Long, ByR
     cMax = ws.Cells(hdrRow, ws.Columns.Count).End(xlToLeft).Column
     If hdrRow > 1 Then
         cTmp = ws.Cells(hdrRow - 1, ws.Columns.Count).End(xlToLeft).Column
+        If cTmp > cMax Then cMax = cTmp
+    End If
+    If m.CfgHeaderRow > 0 Then
+        cTmp = ws.Cells(m.CfgHeaderRow, ws.Columns.Count).End(xlToLeft).Column
         If cTmp > cMax Then cMax = cTmp
     End If
     cTmp = MaxColOf(m)
@@ -1475,7 +1691,7 @@ Private Sub WriteOutputSheet(ByVal ws As Worksheet, ByRef wires() As WireRec, By
     ws.Range("H2:H" & (n + 1)).HorizontalAlignment = xlCenter
     ws.Range("A1:H" & (n + 1)).AutoFilter
     ws.Columns("A:H").AutoFit
-    If ws.Columns("D").ColumnWidth < 15 Then ws.Columns("D").ColumnWidth = 15
+    If ws.Columns("D").ColumnWidth < 18 Then ws.Columns("D").ColumnWidth = 18
 End Sub
 
 Private Sub AddRowToBatch(ByVal ws As Worksheet, ByVal rowIdx As Long, ByRef batchRng As Range, ByRef batchCnt As Long, ByRef totalRng As Range)
@@ -1785,7 +2001,12 @@ End Function
 
 Private Function SanitizeSheetName(ByVal rawName As String) As String
     Dim s As String
-    s = Trim$(rawName)
+    s = rawName
+    s = Replace$(s, vbCrLf, "_")
+    s = Replace$(s, vbCr, "_")
+    s = Replace$(s, vbLf, "_")
+    s = Replace$(s, vbTab, "_")
+    s = Trim$(s)
     s = Replace$(s, "\", "_")
     s = Replace$(s, "/", "_")
     s = Replace$(s, "?", "_")
@@ -1793,9 +2014,23 @@ Private Function SanitizeSheetName(ByVal rawName As String) As String
     s = Replace$(s, "[", "(")
     s = Replace$(s, "]", ")")
     s = Replace$(s, ":", "_")
+    Do While InStr(1, s, "__", vbBinaryCompare) > 0
+        s = Replace$(s, "__", "_")
+    Loop
+    Do While Len(s) > 0 And (Left$(s, 1) = "'" Or Left$(s, 1) = "_")
+        s = Mid$(s, 2)
+    Loop
+    Do While Len(s) > 0 And (Right$(s, 1) = "'" Or Right$(s, 1) = "_")
+        s = Left$(s, Len(s) - 1)
+    Loop
+    s = Trim$(s)
     If s = "" Then s = "Config"
     If Len(s) > 31 Then s = Left$(s, 31)
-    If s = SH_DASH Or s = SH_INPUT Or s = SH_SEAL Or s = SH_COLOR Then
+    Do While Len(s) > 0 And Right$(s, 1) = "'"
+        s = Left$(s, Len(s) - 1)
+    Loop
+    If s = "" Then s = "Config"
+    If s = SH_DASH Or s = SH_INPUT Or s = SH_SEAL Or s = SH_COLOR Or s = SH_LOG Then
         s = Left$("OUT_" & s, 31)
     End If
     SanitizeSheetName = s
