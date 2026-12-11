@@ -1,5 +1,5 @@
 Attribute VB_Name = "Module1"
-' Harness Continuity Inspection Table - VBA Macro Module (V4.4)
+' Harness Continuity Inspection Table - VBA Macro Module (V4.5)
 ' Copyright (C) 2026 a850395344 / yangchenzhao1
 ' Licensed under the GNU General Public License v3.0 (GPL-3.0)
 ' Homepage: https://halo.learnpro.com.cn
@@ -7,7 +7,7 @@ Attribute VB_Name = "Module1"
 Option Explicit
 
 ' ==============================================================================
-' 导通表批量排序重写工具 V4.4（通用多模板 + 多配置一键生成 + 中文打印表头 + WPS兼容）
+' 导通表批量排序重写工具 V4.5（通用多模板 + 多配置一键生成 + 中文打印 + WPS兼容）
 ' 功能：
 '   1. 兼容 Microsoft Excel 与 WPS 表格（32/64位）：
 '      - 采用 Windows 原生 Unicode 文件选择框 (GetOpenFileNameW)，彻底修复 WPS 下
@@ -184,7 +184,7 @@ Private Function PickSourceFile() As String
     ofn.lpstrFile = StrPtr(strFile)
     ofn.nMaxFile = Len(strFile)
     ofn.lpstrTitle = StrPtr(strTitle)
-    If Trim$(ThisWorkbook.Path) <> "" Then
+    If Trim$(ThisWorkbook.Path) <> "" And Left$(LCase$(Trim$(ThisWorkbook.Path)), 4) <> "http" Then
         strInitDir = ThisWorkbook.Path & vbNullChar
         ofn.lpstrInitialDir = StrPtr(strInitDir)
     End If
@@ -710,12 +710,18 @@ Public Sub BatchGenerateFromInput(Optional ByVal interactive As Boolean = True)
         cfgNames(1) = "output"
     End If
     
-    ' 若需要独立导出 xlsx，准备导出目录
+    ' 若需要独立导出 xlsx，准备导出目录（兼容 WPS 云盘/OneDrive 网页路径及多级目录）
     Dim exportFolder As String
     If needFiles Then
         If exportBaseDir = "" Then
-            exportBaseDir = ThisWorkbook.Path
-            If exportBaseDir = "" Then exportBaseDir = CurDir$
+            exportBaseDir = Trim$(ThisWorkbook.Path)
+        End If
+        If exportBaseDir = "" Or Left$(LCase$(exportBaseDir), 4) = "http" Then
+            If Trim$(Environ$("USERPROFILE")) <> "" Then
+                exportBaseDir = Environ$("USERPROFILE") & "\Desktop"
+            Else
+                exportBaseDir = CurDir$
+            End If
         End If
         If Right$(exportBaseDir, 1) <> "\" Then exportBaseDir = exportBaseDir & "\"
         exportFolder = exportBaseDir & "导通表输出_" & Format$(Now, "yyyyMMdd_HHmmss") & "\"
@@ -834,7 +840,7 @@ Public Sub BatchGenerateFromInput(Optional ByVal interactive As Boolean = True)
                   "共生成配置数：" & totalGenerated & vbCrLf & _
                   "总耗时：" & Format$(Timer - t0, "0.00") & " 秒"
         If needFiles Then doneMsg = doneMsg & vbCrLf & "独立文件目录：" & exportFolder
-        MsgBox doneMsg, vbInformation, "导通表V4.4"
+        MsgBox doneMsg, vbInformation, "导通表V4.5"
     End If
     Exit Sub
     
@@ -1850,12 +1856,15 @@ Private Sub WriteOutputSheet(ByVal ws As Worksheet, ByRef wires() As WireRec, By
         .FitToPagesWide = 1
         .FitToPagesTall = False
         .CenterHorizontally = True
-        .CenterHeader = "&""微软雅黑,Bold""&12" & ws.Name & " 导通检验表"
+        ' 注意：&12 后必须加空格，否则当表名以数字开头（如 1001001A）会被解析成 &121001001 导致超大黑字遮挡表格！
+        .CenterHeader = "&""微软雅黑,Bold""&12 " & Replace$(ws.Name, "&", "&&") & " 导通检验表"
         .RightFooter = "第 &P 页 / 共 &N 页"
+        .HeaderMargin = Application.InchesToPoints(0.28)
+        .FooterMargin = Application.InchesToPoints(0.25)
         .LeftMargin = Application.InchesToPoints(0.35)
         .RightMargin = Application.InchesToPoints(0.35)
-        .TopMargin = Application.InchesToPoints(0.6)
-        .BottomMargin = Application.InchesToPoints(0.5)
+        .TopMargin = Application.InchesToPoints(0.75)
+        .BottomMargin = Application.InchesToPoints(0.55)
     End With
     On Error GoTo 0
 End Sub
@@ -2124,6 +2133,33 @@ Private Function TranslateWireColor(ByVal rawColor As String, ByVal colorDict As
         TranslateWireColor = Join(parts, "/")
         Exit Function
     End If
+    ' 兼容其他主机厂用 "-" 或 "+" 分隔的双色线（仅当所有分段均命中颜色表时才翻译，避免误改线种名）
+    Dim sep As String
+    If InStr(1, s, "-", vbBinaryCompare) > 0 Then
+        sep = "-"
+    ElseIf InStr(1, s, "+", vbBinaryCompare) > 0 Then
+        sep = "+"
+    Else
+        sep = ""
+    End If
+    If sep <> "" Then
+        Dim p2() As String
+        Dim j As Long, allHit As Boolean, sg As String
+        p2 = Split(s, sep)
+        allHit = (UBound(p2) >= 1)
+        For j = LBound(p2) To UBound(p2)
+            sg = Trim$(p2(j))
+            If sg = "" Or (Not colorDict.Exists(sg)) Then
+                allHit = False
+                Exit For
+            End If
+            p2(j) = CStr(colorDict(sg))
+        Next j
+        If allHit Then
+            TranslateWireColor = Join(p2, "/")
+            Exit Function
+        End If
+    End If
     TranslateWireColor = s
 End Function
 
@@ -2241,9 +2277,19 @@ End Function
 Private Sub EnsureFolder(ByVal folderPath As String)
     Dim fso As Object
     Set fso = CreateObject("Scripting.FileSystemObject")
-    If Not fso.FolderExists(folderPath) Then
-        fso.CreateFolder folderPath
+    Dim cleanPath As String
+    cleanPath = Trim$(folderPath)
+    Do While Len(cleanPath) > 3 And Right$(cleanPath, 1) = "\"
+        cleanPath = Left$(cleanPath, Len(cleanPath) - 1)
+    Loop
+    If cleanPath = "" Then Exit Sub
+    If fso.FolderExists(cleanPath) Then Exit Sub
+    Dim parentPath As String
+    parentPath = fso.GetParentFolderName(cleanPath)
+    If parentPath <> "" And (Not fso.FolderExists(parentPath)) Then
+        EnsureFolder parentPath
     End If
+    fso.CreateFolder cleanPath
 End Sub
 
 Private Sub RestoreApp(ByVal prevScreen As Boolean, ByVal prevCalc As XlCalculation, ByVal prevEvents As Boolean, ByVal prevAlerts As Boolean)
