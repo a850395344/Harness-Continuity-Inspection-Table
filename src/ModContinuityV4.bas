@@ -1,13 +1,14 @@
 Attribute VB_Name = "Module1"
-' Harness Continuity Inspection Table - VBA Macro Module (V4.5)
+' Harness Continuity Inspection Table - VBA Macro Module (V4.6)
+' Secondary-Development Project based on V3.0 single-config continuity baseline
 ' Copyright (C) 2026 a850395344 / yangchenzhao1
 ' Licensed under the GNU General Public License v3.0 (GPL-3.0)
-' Homepage: https://halo.learnpro.com.cn
 ' See LICENSE file in the project root for full license text.
 Option Explicit
 
 ' ==============================================================================
-' 导通表批量排序重写工具 V4.5（通用多模板 + 多配置一键生成 + 中文打印 + WPS兼容）
+' 导通表批量排序重写工具 V4.6（二开项目 · 通用多模板 + 多配置一键生成 + 中文打印 + WPS兼容）
+' 项目性质：二开项目（基于原 V3.0 现场单配置导通表宏进行架构重构与多配置扩展，GNU GPL-3.0 开源）
 ' 功能：
 '   1. 兼容 Microsoft Excel 与 WPS 表格（32/64位）：
 '      - 采用 Windows 原生 Unicode 文件选择框 (GetOpenFileNameW)，彻底修复 WPS 下
@@ -639,6 +640,8 @@ Public Sub BatchGenerateFromInput(Optional ByVal interactive As Boolean = True)
     Dim freqMode As String
     Dim translateColor As Boolean
     Dim exportBaseDir As String
+    Dim projName As String
+    Dim carFamily As String
     outputMode = Trim$(SafeVal(wsDash.Range("C4").Value2))
     If outputMode = "" Then outputMode = "同工作簿分Sheet"
     freqMode = Trim$(SafeVal(wsDash.Range("C5").Value2))
@@ -646,6 +649,8 @@ Public Sub BatchGenerateFromInput(Optional ByVal interactive As Boolean = True)
     compatV3 = (InStr(1, freqMode, "V3", vbTextCompare) > 0)
     translateColor = (Left$(Trim$(SafeVal(wsDash.Range("C7").Value2)), 1) <> "否")
     exportBaseDir = Trim$(SafeVal(wsDash.Range("C8").Value2))
+    projName = Trim$(SafeVal(wsDash.Range("C10").Value2))
+    carFamily = Trim$(SafeVal(wsDash.Range("C11").Value2))
     
     Dim needSheets As Boolean, needFiles As Boolean
     needSheets = (InStr(1, outputMode, "Sheet", vbTextCompare) > 0) Or (InStr(1, outputMode, "两种", vbTextCompare) > 0)
@@ -730,7 +735,7 @@ Public Sub BatchGenerateFromInput(Optional ByVal interactive As Boolean = True)
     
     ' 清空操作台运行摘要区
     Dim logStartRow As Long
-    logStartRow = 17
+    logStartRow = 19
     wsDash.Range("A" & logStartRow & ":H500").Hyperlinks.Delete
     wsDash.Range("A" & logStartRow & ":H500").ClearContents
     wsDash.Range("A" & logStartRow & ":H500").Borders.LineStyle = xlNone
@@ -768,10 +773,13 @@ Public Sub BatchGenerateFromInput(Optional ByVal interactive As Boolean = True)
             Dim shName As String
             shName = MakeUniqueSheetName(SanitizeSheetName(cfgName), usedNames)
             
+            Dim printTitle As String
+            printTitle = BuildPrintTitle(projName, carFamily, cfgName)
+            
             Dim wsOut As Worksheet
             If needSheets Then
                 Set wsOut = RecreateSheet(ThisWorkbook, shName)
-                WriteOutputSheet wsOut, wires, wCount, sealDict, colorDict, translateColor
+                WriteOutputSheet wsOut, wires, wCount, sealDict, colorDict, translateColor, printTitle
                 outTargetDesc = "Sheet: " & shName
             End If
             
@@ -781,7 +789,7 @@ Public Sub BatchGenerateFromInput(Optional ByVal interactive As Boolean = True)
                 Set wbExp = Workbooks.Add(xlWBATWorksheet)
                 Set wsExp = wbExp.Worksheets(1)
                 wsExp.Name = shName
-                WriteOutputSheet wsExp, wires, wCount, sealDict, colorDict, translateColor
+                WriteOutputSheet wsExp, wires, wCount, sealDict, colorDict, translateColor, printTitle
                 Dim expFile As String
                 expFile = exportFolder & SanitizeFileName(shName) & "_导通表.xlsx"
                 wbExp.SaveAs Filename:=expFile, FileFormat:=xlOpenXMLWorkbook
@@ -824,11 +832,11 @@ Public Sub BatchGenerateFromInput(Optional ByVal interactive As Boolean = True)
         wsDash.Range("H" & logStartRow & ":H" & (logRow - 1)).HorizontalAlignment = xlLeft
     End If
     
-    wsDash.Range("C11").Value = Format$(Now, "yyyy-mm-dd hh:nn:ss") & "（共生成 " & totalGenerated & " 个配置，耗时 " & Format$(Timer - t0, "0.00") & " 秒）"
+    wsDash.Range("C13").Value = Format$(Now, "yyyy-mm-dd hh:nn:ss") & "（共生成 " & totalGenerated & " 个配置，耗时 " & Format$(Timer - t0, "0.00") & " 秒）"
     If needFiles Then
-        wsDash.Range("C12").Value = exportFolder
+        wsDash.Range("C14").Value = exportFolder
     Else
-        wsDash.Range("C12").Value = "当前工作簿"
+        wsDash.Range("C14").Value = "当前工作簿"
     End If
     
     wsDash.Activate
@@ -840,7 +848,7 @@ Public Sub BatchGenerateFromInput(Optional ByVal interactive As Boolean = True)
                   "共生成配置数：" & totalGenerated & vbCrLf & _
                   "总耗时：" & Format$(Timer - t0, "0.00") & " 秒"
         If needFiles Then doneMsg = doneMsg & vbCrLf & "独立文件目录：" & exportFolder
-        MsgBox doneMsg, vbInformation, "导通表V4.5"
+        MsgBox doneMsg, vbInformation, "导通表V4.6"
     End If
     Exit Sub
     
@@ -871,11 +879,11 @@ Public Sub ClearGeneratedSheets(Optional ByVal interactive As Boolean = True)
     
     Dim wsDash As Worksheet
     Set wsDash = ThisWorkbook.Worksheets(SH_DASH)
-    wsDash.Range("A17:H500").Hyperlinks.Delete
-    wsDash.Range("A17:H500").ClearContents
-    wsDash.Range("A17:H500").Borders.LineStyle = xlNone
-    wsDash.Range("C11").Value = "尚未运行"
-    wsDash.Range("C12").Value = ""
+    wsDash.Range("A19:H500").Hyperlinks.Delete
+    wsDash.Range("A19:H500").ClearContents
+    wsDash.Range("A19:H500").Borders.LineStyle = xlNone
+    wsDash.Range("C13").Value = "尚未运行"
+    wsDash.Range("C14").Value = ""
     wsDash.Activate
     
     Application.DisplayAlerts = prevAlerts
@@ -1719,10 +1727,31 @@ Private Sub ProcessSingleConfig(ByRef wires() As WireRec, ByVal n As Long, ByVal
     End If
 End Sub
 
+Private Function BuildPrintTitle(ByVal projName As String, ByVal carFamily As String, ByVal cfgName As String) As String
+    Dim parts As String
+    Dim p As String, f As String, c As String
+    p = Trim$(Replace$(Replace$(projName, vbCr, ""), vbLf, " "))
+    f = Trim$(Replace$(Replace$(carFamily, vbCr, ""), vbLf, " "))
+    c = Trim$(Replace$(Replace$(cfgName, vbCr, ""), vbLf, " "))
+    parts = ""
+    If p <> "" Then parts = p
+    If f <> "" Then
+        If parts <> "" Then parts = parts & "-" & f Else parts = f
+    End If
+    If c <> "" Then
+        If parts <> "" Then parts = parts & "-" & c Else parts = c
+    End If
+    If parts <> "" Then
+        BuildPrintTitle = parts & "-导通检验表"
+    Else
+        BuildPrintTitle = "导通检验表"
+    End If
+End Function
+
 ' ------------------------------------------------------------------------------
-' 写入单个配置的结果 Sheet（含隔行/隔组灰白填色、边框、密封件标记、中文线色）
+' 写入单个配置的结果 Sheet（含隔行/隔组灰白填色、边框、密封件标记、中文线色、打印标题）
 ' ------------------------------------------------------------------------------
-Private Sub WriteOutputSheet(ByVal ws As Worksheet, ByRef wires() As WireRec, ByVal n As Long, ByVal sealDict As Object, ByVal colorDict As Object, ByVal translateColor As Boolean)
+Private Sub WriteOutputSheet(ByVal ws As Worksheet, ByRef wires() As WireRec, ByVal n As Long, ByVal sealDict As Object, ByVal colorDict As Object, ByVal translateColor As Boolean, ByVal printTitle As String)
     ws.Cells.Clear
     
     Dim outArr() As Variant
@@ -1856,9 +1885,10 @@ Private Sub WriteOutputSheet(ByVal ws As Worksheet, ByRef wires() As WireRec, By
         .FitToPagesWide = 1
         .FitToPagesTall = False
         .CenterHorizontally = True
-        ' 注意：&12 后必须加空格，否则当表名以数字开头（如 1001001A）会被解析成 &121001001 导致超大黑字遮挡表格！
-        .CenterHeader = "&""微软雅黑,Bold""&12 " & Replace$(ws.Name, "&", "&&") & " 导通检验表"
-        .RightFooter = "第 &P 页 / 共 &N 页"
+        ' 注意：&12 后必须加空格，否则当表名/项目名以数字开头（如 1001001A）会被解析成超大字号黑字遮挡表格！
+        .CenterHeader = "&""微软雅黑,Bold""&12 " & Replace$(printTitle, "&", "&&")
+        .LeftFooter = "&""微软雅黑""&9打印日期：&D"
+        .RightFooter = "&""微软雅黑""&9第 &P 页 / 共 &N 页"
         .HeaderMargin = Application.InchesToPoints(0.28)
         .FooterMargin = Application.InchesToPoints(0.25)
         .LeftMargin = Application.InchesToPoints(0.35)
