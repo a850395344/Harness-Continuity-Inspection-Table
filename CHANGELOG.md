@@ -4,6 +4,26 @@
 
 ---
 
+## [V4.7.0] - 2026-12-29
+
+### 新增（纯 VBA 零依赖在线更新引擎）
+- **新增独立模块 `mConfig.bas` 与 `mUpdater.bas`，操作台新增 `4. 检查更新` 按钮**：
+  - **仅手动触发**：打开工作簿绝不静默联网，仅点击 `4. 检查更新` 时检查远端版本清单 `latest.json`。
+  - **双代码托管源 + 三级 HTTP 兜底**：优先拉取 Gitee raw、GitHub raw 兜底（附 `?t=` 时间戳防 CDN 缓存）；HTTP 请求按 `WinHttp.WinHttpRequest.5.1` → `MSXML2.ServerXMLHTTP.6.0` → `MSXML2.XMLHTTP.6.0`（兼容系统代理）依次回退，`ADODB.Stream` 按 UTF-8 解码响应。
+  - **零高危接口**：全程不访问 `VBProject`、不调用 `WScript.Shell`，避免被 Excel/WPS 安全策略拦截。
+  - **严格顶层 JSON 解析与双重校验**：零依赖解析顶层字段（防正文/嵌套对象假键误匹配，安全处理 `\uXXXX`、UTF-16 代理对与异常转义）；下载先写入 `.downloading` 临时文件，校验体积 `>= min_bytes` 且首 2 字节为 `PK` 魔数后才落盘。
+  - **WPS 友好目录探针与安全旁路落盘**：使用 `Scripting.FileSystemObject` 探针检测可写性（不可写时调用 `Shell.Application.BrowseForFolder` 选目录）；替换旧文件前先备份（失败回滚），目标被占用时自动另存带时间戳的兄弟文件；异常时保留原始错误信息并自动清理残片，支持跳转 Release 页手动下载。
+  - **提供静默自动化入口**：`UPD_CheckForUpdates(silent, manifestOverrideUrl, targetFolderOverride, autoOpen, allowBrowser)` 供发版后 COM 闭环验收。
+- **根目录新增 `latest.json` 版本清单**（Gitee / GitHub 独立真实下载链接、最小体积阈值与发行说明）。
+
+### 修复与加固
+- **自动识别跳过隐藏列与 `=COUNTIF(...)` 汇总公式列**：避免原始回路表右侧统计列被误识别为配置列。
+- **单一版本源**：完成提示弹窗统一读取 `CFG_MACRO_VERSION`。
+- **边界防护**：摘要区清空改为动态末行（兼容 >482 个配置）；`L4` / `L15` 增加正整数行号范围校验（`1..1048576`）；兼容跨午夜运行耗时与单配置保留名表名清洗。
+- 主程序工作簿同步升版为 `导通表排序重写V4.7.xlsm`。
+
+---
+
 ## [V4.6.0] - 2026-12-14
 
 ### 新增（打印页眉项目/车型家族与实时打印日期）

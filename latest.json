@@ -1,0 +1,11 @@
+{
+  "macro_version": "4.7.0",
+  "core_version": "4.7.0",
+  "release_date": "2026-12-29",
+  "summary": "新增纯 VBA 零依赖在线更新引擎（mConfig/mUpdater + 4. 检查更新），加固公式/隐藏列识别、JSON 解析与文件落盘边界。",
+  "download_gitee": "https://gitee.com/yangchenzhao1/Harness-Continuity-Inspection-Table/releases/download/v4.7.0/%E5%AF%BC%E9%80%9A%E8%A1%A8%E6%8E%92%E5%BA%8F%E9%87%8D%E5%86%99V4.7.xlsm",
+  "download_github": "https://github.com/a850395344/Harness-Continuity-Inspection-Table/releases/download/v4.7.0/Harness-Continuity-Inspection-Table-V4.7.0.xlsm",
+  "release_page_gitee": "https://gitee.com/yangchenzhao1/Harness-Continuity-Inspection-Table/releases",
+  "release_page_github": "https://github.com/a850395344/Harness-Continuity-Inspection-Table/releases",
+  "min_bytes": 120000
+}

@@ -1,5 +1,5 @@
 Attribute VB_Name = "Module1"
-' Harness Continuity Inspection Table - VBA Macro Module (V4.6)
+' Harness Continuity Inspection Table - VBA Macro Module (V4.7)
 ' Secondary-Development Project based on V3.0 single-config continuity baseline
 ' Copyright (C) 2026 a850395344 / yangchenzhao1
 ' Licensed under the GNU General Public License v3.0 (GPL-3.0)
@@ -7,7 +7,7 @@ Attribute VB_Name = "Module1"
 Option Explicit
 
 ' ==============================================================================
-' 导通表批量排序重写工具 V4.6（二开项目 · 通用多模板 + 多配置一键生成 + 中文打印 + WPS兼容）
+' 导通表批量排序重写工具 V4.7（二开项目 · 通用多模板 + 多配置一键生成 + 中文打印 + WPS兼容 + 在线更新）
 ' 项目性质：二开项目（基于原 V3.0 现场单配置导通表宏进行架构重构与多配置扩展，GNU GPL-3.0 开源）
 ' 功能：
 '   1. 兼容 Microsoft Excel 与 WPS 表格（32/64位）：
@@ -422,8 +422,10 @@ Public Sub ImportFromFileAndGenerate(ByVal filePath As String, Optional ByVal in
             End If
             If rawHdr = "" Or Left$(rawHdr, 1) = "#" Then GoTo NextCfgCol
             
-            ' 自动模式下跳过明显非配置列（备注/长度/数量/屏蔽/状态/变更等）
+            ' 自动模式下跳过隐藏列、明显非配置列（备注/长度/数量/屏蔽/状态/变更等）及汇总公式列（如 =COUNTIF(...)）
             If Not isExplicitCfgRange Then
+                If wsSrc.Columns(c).Hidden Then GoTo NextCfgCol
+                If wsSrc.Cells(cfgHdrRow, c).HasFormula And IsNumeric(wsSrc.Cells(cfgHdrRow, c).Value2) Then GoTo NextCfgCol
                 If IsNonConfigHeader(NormalizeHeader(rawHdr)) Then GoTo NextCfgCol
             End If
             
@@ -695,12 +697,14 @@ Public Sub BatchGenerateFromInput(Optional ByVal interactive As Boolean = True)
     cfgCnt = 0
     For c = 8 To lastCol
         hdr = Trim$(SafeVal(dataArr(1, c)))
-        If hdr <> "" And LCase$(hdr) <> "num1" And LCase$(hdr) <> "num2" And LCase$(hdr) <> "type" Then
-            cfgCnt = cfgCnt + 1
-            ReDim Preserve cfgCols(1 To cfgCnt)
-            ReDim Preserve cfgNames(1 To cfgCnt)
-            cfgCols(cfgCnt) = c
-            cfgNames(cfgCnt) = hdr
+        If hdr <> "" Then
+            If (lastCol = 8) Or (LCase$(hdr) <> "num1" And LCase$(hdr) <> "num2" And LCase$(hdr) <> "type") Then
+                cfgCnt = cfgCnt + 1
+                ReDim Preserve cfgCols(1 To cfgCnt)
+                ReDim Preserve cfgNames(1 To cfgCnt)
+                cfgCols(cfgCnt) = c
+                cfgNames(cfgCnt) = hdr
+            End If
         End If
     Next c
     
@@ -733,13 +737,10 @@ Public Sub BatchGenerateFromInput(Optional ByVal interactive As Boolean = True)
         EnsureFolder exportFolder
     End If
     
-    ' 清空操作台运行摘要区
+    ' 清空操作台运行摘要区（动态末行，防止配置超过 482 个残留旧记录）
     Dim logStartRow As Long
     logStartRow = 19
-    wsDash.Range("A" & logStartRow & ":H500").Hyperlinks.Delete
-    wsDash.Range("A" & logStartRow & ":H500").ClearContents
-    wsDash.Range("A" & logStartRow & ":H500").Borders.LineStyle = xlNone
-    wsDash.Range("A" & logStartRow & ":H500").Interior.Pattern = xlNone
+    ClearDashboardSummary wsDash, logStartRow
     
     ' 记录本次已使用的 Sheet 名，防止多个同名/超长配置互相覆盖
     Dim usedNames As Object
@@ -832,7 +833,10 @@ Public Sub BatchGenerateFromInput(Optional ByVal interactive As Boolean = True)
         wsDash.Range("H" & logStartRow & ":H" & (logRow - 1)).HorizontalAlignment = xlLeft
     End If
     
-    wsDash.Range("C13").Value = Format$(Now, "yyyy-mm-dd hh:nn:ss") & "（共生成 " & totalGenerated & " 个配置，耗时 " & Format$(Timer - t0, "0.00") & " 秒）"
+    Dim elapsed As Double
+    elapsed = Timer - t0
+    If elapsed < 0 Then elapsed = elapsed + 86400#
+    wsDash.Range("C13").Value = Format$(Now, "yyyy-mm-dd hh:nn:ss") & "（共生成 " & totalGenerated & " 个配置，耗时 " & Format$(elapsed, "0.00") & " 秒）"
     If needFiles Then
         wsDash.Range("C14").Value = exportFolder
     Else
@@ -846,9 +850,9 @@ Public Sub BatchGenerateFromInput(Optional ByVal interactive As Boolean = True)
         Dim doneMsg As String
         doneMsg = "批量生成完成！" & vbCrLf & _
                   "共生成配置数：" & totalGenerated & vbCrLf & _
-                  "总耗时：" & Format$(Timer - t0, "0.00") & " 秒"
+                  "总耗时：" & Format$(elapsed, "0.00") & " 秒"
         If needFiles Then doneMsg = doneMsg & vbCrLf & "独立文件目录：" & exportFolder
-        MsgBox doneMsg, vbInformation, "导通表V4.6"
+        MsgBox doneMsg, vbInformation, "导通表V" & CFG_MACRO_VERSION
     End If
     Exit Sub
     
@@ -879,9 +883,7 @@ Public Sub ClearGeneratedSheets(Optional ByVal interactive As Boolean = True)
     
     Dim wsDash As Worksheet
     Set wsDash = ThisWorkbook.Worksheets(SH_DASH)
-    wsDash.Range("A19:H500").Hyperlinks.Delete
-    wsDash.Range("A19:H500").ClearContents
-    wsDash.Range("A19:H500").Borders.LineStyle = xlNone
+    ClearDashboardSummary wsDash, 19
     wsDash.Range("C13").Value = "尚未运行"
     wsDash.Range("C14").Value = ""
     wsDash.Activate
@@ -911,6 +913,35 @@ Private Function DeleteNonSystemSheets() As Long
     DeleteNonSystemSheets = delCnt
 End Function
 
+Private Sub ClearDashboardSummary(ByVal wsDash As Worksheet, ByVal logStartRow As Long)
+    Dim lastSumR As Long
+    lastSumR = GetLastUsedRow(wsDash, 8)
+    If lastSumR < 500 Then lastSumR = 500
+    If lastSumR < logStartRow Then lastSumR = logStartRow
+    With wsDash.Range("A" & logStartRow & ":H" & lastSumR)
+        .Hyperlinks.Delete
+        .ClearContents
+        .Borders.LineStyle = xlNone
+        .Interior.Pattern = xlNone
+    End With
+End Sub
+
+Private Function ParsePositiveRow(ByVal vStr As String) As Long
+    Dim s As String
+    s = Trim$(vStr)
+    If Not IsPureNumber(s) Then
+        ParsePositiveRow = 0
+        Exit Function
+    End If
+    Dim dv As Double
+    dv = Val(s)
+    If dv >= 1# And dv <= 1048576# Then
+        ParsePositiveRow = CLng(dv)
+    Else
+        ParsePositiveRow = 0
+    End If
+End Function
+
 ' ==============================================================================
 ' 通用多模板智能识别与自定义列映射解析
 ' ==============================================================================
@@ -920,10 +951,8 @@ Private Function ReadUserTemplateMap(ByVal wsDash As Worksheet, ByRef hasAny As 
     
     Dim vRow As String
     vRow = Trim$(SafeVal(wsDash.Range("L4").Value2))
-    If IsNumeric(vRow) And vRow <> "" Then
-        m.HeaderRow = CLng(vRow)
-        If m.HeaderRow > 0 Then hasAny = True
-    End If
+    m.HeaderRow = ParsePositiveRow(vRow)
+    If m.HeaderRow > 0 Then hasAny = True
     
     m.ColCir = ParseColSpec(SafeVal(wsDash.Range("L5").Value2))
     m.ColColor = ParseColSpec(SafeVal(wsDash.Range("L6").Value2))
@@ -958,10 +987,8 @@ Private Function ReadUserTemplateMap(ByVal wsDash As Worksheet, ByRef hasAny As 
     
     Dim vCfgRow As String
     vCfgRow = Trim$(SafeVal(wsDash.Range("L15").Value2))
-    If IsNumeric(vCfgRow) And vCfgRow <> "" Then
-        m.CfgHeaderRow = CLng(vCfgRow)
-        If m.CfgHeaderRow > 0 Then hasAny = True
-    End If
+    m.CfgHeaderRow = ParsePositiveRow(vCfgRow)
+    If m.CfgHeaderRow > 0 Then hasAny = True
     
     If m.ColCir > 0 Or m.ColColor > 0 Or m.ColGage > 0 Or m.ColPos1 > 0 Or _
        m.ColCav1 > 0 Or m.ColPos2 > 0 Or m.ColCav2 > 0 Or m.ColWp1 > 0 Or m.ColWp2 > 0 Then
